@@ -1,0 +1,22 @@
+{
+  "name": "forgeos",
+  "version": "0.1.0",
+  "private": true,
+  "description": "ForgeOS — Multi-Agent Autonomous Software Engineering Platform",
+  "workspaces": [
+    "apps/web",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev:web": "pnpm --filter @forgeos/web dev",
+    "build:web": "pnpm --filter @forgeos/web build",
+    "lint:web": "pnpm --filter @forgeos/web lint",
+    "dev:api": "cd apps/api && uvicorn app.main:app --reload --port 8000",
+    "docker:up": "docker compose up --build",
+    "docker:down": "docker compose down"
+  },
+  "packageManager": "pnpm@9.12.0",
+  "engines": {
+    "node": ">=20"
+  }
+}
