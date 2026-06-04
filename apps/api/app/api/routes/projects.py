@@ -1,16 +1,18 @@
-"""Project workspace endpoints: create, edit, delete, history & activity."""
+"""Project workspace + generation endpoints."""
 
 from __future__ import annotations
 
-import re
+import asyncio
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agents.context import derive_context
+from app.agents.orchestrator import launch_pipeline
 from app.api.deps import db_session
-from app.models import Project, ProjectActivity
-from app.models.types import ProjectStatus
+from app.models import AgentRun, Project, ProjectActivity
+from app.models.types import AGENT_ORDER, AgentStatus, ProjectStatus
 from app.schemas.project import (
     ProjectActivityOut,
     ProjectCreate,
@@ -20,11 +22,6 @@ from app.schemas.project import (
 )
 
 router = APIRouter(prefix="/projects", tags=["projects"])
-
-
-def _name_from_prompt(prompt: str) -> str:
-    words = [w for w in re.sub(r"[^a-zA-Z0-9 ]", " ", prompt).split() if len(w) > 2]
-    return " ".join(w.capitalize() for w in words[:3]) or "Untitled Project"
 
 
 async def _log_activity(
@@ -45,18 +42,38 @@ async def list_projects(db: AsyncSession = Depends(db_session)) -> list[Project]
 async def create_project(
     payload: ProjectCreate, db: AsyncSession = Depends(db_session)
 ) -> Project:
+    ctx = derive_context(payload.prompt, payload.kind.value)
+    name = payload.name or ctx["title"]
+
     project = Project(
-        name=payload.name or _name_from_prompt(payload.prompt),
+        name=name,
         prompt=payload.prompt,
         kind=payload.kind,
-        status=ProjectStatus.draft,
+        status=ProjectStatus.planning if payload.auto_start else ProjectStatus.draft,
         progress=0.0,
     )
     db.add(project)
     await db.flush()
-    await _log_activity(db, project.id, "created", f"Project '{project.name}' created")
+
+    # Seed the six agent runs so the timeline renders immediately.
+    for index, role in enumerate(AGENT_ORDER):
+        db.add(
+            AgentRun(
+                project_id=project.id,
+                role=role,
+                order_index=index,
+                status=AgentStatus.pending,
+                progress=0.0,
+            )
+        )
+    await _log_activity(db, project.id, "created", f"Project '{name}' created")
     await db.commit()
     await db.refresh(project)
+
+    if payload.auto_start:
+        # Launch the multi-agent pipeline without blocking the response.
+        asyncio.create_task(launch_pipeline(project.id))
+
     return project
 
 
@@ -98,6 +115,23 @@ async def update_project(
     await _log_activity(db, project.id, "updated", "Project details updated")
     await db.commit()
     await db.refresh(project)
+    return project
+
+
+@router.post("/{project_id}/start", response_model=ProjectOut)
+async def start_project(
+    project_id: str, db: AsyncSession = Depends(db_session)
+) -> Project:
+    project = await db.get(Project, project_id)
+    if project is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Project not found")
+    if project.status == ProjectStatus.generating:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Project is already generating")
+    project.status = ProjectStatus.planning
+    await _log_activity(db, project.id, "updated", "Generation restarted")
+    await db.commit()
+    await db.refresh(project)
+    asyncio.create_task(launch_pipeline(project.id))
     return project
 
 
