@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
-from app.api.routes import agents, auth, projects, ws
+from app.api.routes import agents, auth, memory, projects, ws
 
 api_router = APIRouter()
 api_router.include_router(auth.router)
 api_router.include_router(projects.router)
 api_router.include_router(agents.router)
+api_router.include_router(memory.router)
 api_router.include_router(ws.router)
