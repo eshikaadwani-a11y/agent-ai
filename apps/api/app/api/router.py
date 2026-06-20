@@ -6,6 +6,7 @@ from fastapi import APIRouter
 
 from app.api.routes import (
     agents,
+    analytics,
     auth,
     deployment,
     memory,
@@ -23,4 +24,5 @@ api_router.include_router(memory.router)
 api_router.include_router(repositories.router)
 api_router.include_router(refactor.router)
 api_router.include_router(deployment.router)
+api_router.include_router(analytics.router)
 api_router.include_router(ws.router)
